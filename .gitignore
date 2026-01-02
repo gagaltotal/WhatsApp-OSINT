@@ -1,0 +1,23 @@
+# Environment variables
+.env
+
+# Binary output
+whatsapp-osint
+*.exe
+*.out
+
+# Go build cache
+/bin
+/pkg
+
+# IDE
+.vscode/
+.idea/
+*.swp
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Logs & reports
+report.json
