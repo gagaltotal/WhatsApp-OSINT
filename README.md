@@ -113,6 +113,8 @@ chmod +x whatsapp-osint
 ./whatsapp-osint
 ```
 
+![Screen Capture](https://raw.githubusercontent.com/gagaltotal/WhatsApp-OSINT/refs/heads/main/whatsapp-osint.png)
+
 ---
 
 ## Output Program
