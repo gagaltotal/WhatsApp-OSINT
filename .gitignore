@@ -1,23 +1,72 @@
-# Environment variables
+# ============================================================
+#  WhatsApp-OSINT - .gitignore
+#  Jangan pernah commit: API key, build artifact, report hasil scan.
+# ============================================================
+
+# ---------- Secrets / environment ----------
+# Simpan hanya .env-example di repo; .env berisi API key rahasia.
 .env
+.env.*
+!.env-example
+*.pem
+*.key
 
-# Binary output
+# ---------- Binary / build output ----------
+# Nama binary hasil build (tool ini & variannya).
+/whatsapp-osint
+/WhatsApp-OSINT
 whatsapp-osint
+WhatsApp-OSINT
 *.exe
+*.exe~
+*.dll
+*.so
+*.dylib
+*.test
 *.out
+/bin/
+/build/
+/dist/
 
-# Go build cache
-/bin
-/pkg
+# ---------- Go ----------
+# Cache & vendor (vendor opsional; hilangkan tanda # bila tidak dipakai).
+*.test
+*.prof
+*.pprof
+coverage.out
+coverage.txt
+*.cover
+*.coverprofile
+*.log
+# /vendor/
+go.work
+go.work.sum
 
-# IDE
-.vscode/
-.idea/
-*.swp
-
-# OS
-.DS_Store
-Thumbs.db
-
-# Logs & reports
+# ---------- Report / hasil scan ----------
+# Output report berisi data nomor target; jangan di-commit.
 report.json
+report-*.json
+reports/
+output/
+*.report.json
+
+# ---------- Editor / IDE ----------
+.vscode/
+!.vscode/extensions.json
+.idea/
+*.iml
+*.swp
+*.swo
+*~
+.project
+.settings/
+
+# ---------- OS ----------
+.DS_Store
+.DS_Store?
+._*
+.Spotlight-V100
+.Trashes
+Thumbs.db
+ehthumbs.db
+Desktop.ini

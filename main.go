@@ -3,217 +3,229 @@ package main
 import (
 	"bufio"
 	"encoding/json"
+	"flag"
 	"fmt"
-	"io"
-	"net/http"
 	"os"
 	"strings"
-
-	"github.com/joho/godotenv"
+	"time"
 )
 
 /*
-===========================
-
-	ANSI COLOR
-
-===========================
+============================================================
+	MAIN ENTRYPOINT
+============================================================
+	Alur:
+	  1. Muat konfigurasi (aman walau .env/API tidak ada).
+	  2. Validasi & parsing nomor (offline, global, semua negara).
+	  3. Enrichment metadata global (offline — selalu tersedia).
+	  4. Query provider WhatsApp (HTTP, opsional, graceful).
+	  5. Query provider breach (HTTP, opsional, graceful).
+	  6. Tampilkan ringkasan berwarna + simpan report.json.
+============================================================
 */
-const (
-	Green  = "\033[32m"
-	Cyan   = "\033[36m"
-	Yellow = "\033[33m"
-	Red    = "\033[31m"
-	Reset  = "\033[0m"
-)
 
-/*
-===========================
-
-	Load ENV
-
-===========================
-*/
-func loadEnv() {
-	if err := godotenv.Load(); err != nil {
-		fmt.Println(Red + "Gagal load file .env" + Reset)
-		os.Exit(1)
-	}
-
-	if os.Getenv("API_KEY") == "" || os.Getenv("API_HOST") == "" {
-		fmt.Println(Red + "API_KEY atau API_HOST belum diset di .env" + Reset)
-		os.Exit(1)
-	}
-}
-
-/*
-===========================
-
-	Print JSON Berwarna
-
-===========================
-*/
-func printJSONColored(data interface{}, level int) {
-	indent := strings.Repeat("    ", level)
-
-	switch v := data.(type) {
-	case map[string]interface{}:
-		for key, value := range v {
-			fmt.Printf("%s%s%s: ", indent, Cyan, key)
-			printJSONColored(value, level+1)
-		}
-	case []interface{}:
-		for _, item := range v {
-			printJSONColored(item, level)
-		}
-	default:
-		fmt.Printf("%s%v%s\n", Yellow, v, Reset)
-	}
-}
-
-/*
-===========================
-
-	HTTP REQUEST RAW
-
-===========================
-*/
-func doRawRequest(url string) (map[string]interface{}, int, error) {
-	apiKey := os.Getenv("API_KEY")
-	apiHost := os.Getenv("API_HOST")
-
-	req, err := http.NewRequest("GET", url, nil)
-	if err != nil {
-		return nil, 0, err
-	}
-
-	req.Header.Add("x-rapidapi-key", apiKey)
-	req.Header.Add("x-rapidapi-host", apiHost)
-
-	resp, err := http.DefaultClient.Do(req)
-	if err != nil {
-		return nil, 0, err
-	}
-	defer resp.Body.Close()
-
-	body, _ := io.ReadAll(resp.Body)
-
-	var result map[string]interface{}
-	if err := json.Unmarshal(body, &result); err != nil {
-		return nil, resp.StatusCode, err
-	}
-
-	return result, resp.StatusCode, nil
-}
-
-/*
-===========================
-
-	Endpoint 1: WhatsApp Info
-
-===========================
-*/
-func consultWhatsAppNumber(number string) map[string]interface{} {
-	apiHost := os.Getenv("API_HOST")
-
-	url := fmt.Sprintf(
-		"https://%s/number/%s?base64=false&telegram=false&google=false&includeLeakCheckPro=true",
-		apiHost,
-		number,
-	)
-
-	fmt.Println(Green + "\n[+] WhatsApp Number Information\n" + Reset)
-
-	data, status, err := doRawRequest(url)
-	if err != nil || status != 200 {
-		fmt.Println(Red+"Error WhatsApp API:"+Reset, err)
-		return nil
-	}
-
-	printJSONColored(data, 0)
-	return data
-}
-
-/*
-===========================
-
-	Endpoint 2: LeakCheck
-
-===========================
-*/
-func consultLeakCheck(number string) map[string]interface{} {
-	apiHost := os.Getenv("API_HOST")
-
-	url := fmt.Sprintf(
-		"https://%s/leakcheck/%s",
-		apiHost,
-		number,
-	)
-
-	fmt.Println(Green + "\n[+] Phone Breach / Leak Check\n" + Reset)
-
-	data, status, err := doRawRequest(url)
-	if err != nil {
-		fmt.Println(Red+"Error LeakCheck:"+Reset, err)
-		return nil
-	}
-
-	if status == 404 {
-		data["leak_status"] = "SAFE"
-	}
-
-	printJSONColored(data, 0)
-	return data
-}
-
-/*
-===========================
-
-	Save JSON Report
-
-===========================
-*/
-func saveJSONReport(report map[string]interface{}) {
-	file, _ := json.MarshalIndent(report, "", "  ")
-	_ = os.WriteFile("report.json", file, 0644)
-}
-
-/*
-===========================
-
-	MAIN
-
-===========================
-*/
 func main() {
-	loadEnv()
+	// Flag CLI: -n "+628xxx", -region ID, -mode auto|free|rapid.
+	// Flag di-deklarasikan sebelum loadConfig agar mode bisa di-override.
+	numberFlag := flag.String("n", "", "phone number (with country code)")
+	regionFlag := flag.String("region", "", "default region code (ISO-3166 alpha-2)")
+	modeFlag := flag.String("mode", "", "provider mode: auto | free | rapid")
+	flag.Parse()
 
-	fmt.Println(Green + `
-	██╗    ██╗██╗  ██╗ █████╗ ████████╗███████╗ █████╗ ██████╗ ██████╗      ██████╗ ███████╗██╗███╗   ██╗████████╗
-	██║    ██║██║  ██║██╔══██╗╚══██╔══╝██╔════╝██╔══██╗██╔══██╗██╔══██╗    ██╔═══██╗██╔════╝██║████╗  ██║╚══██╔══╝
-	██║ █╗ ██║███████║███████║   ██║   ███████╗███████║██████╔╝██████╔╝    ██║   ██║███████╗██║██╔██╗ ██║   ██║   
-	██║███╗██║██╔══██║██╔══██║   ██║   ╚════██║██╔══██║██╔═══╝ ██╔═══╝     ██║   ██║╚════██║██║██║╚██╗██║   ██║   
-	╚███╔███╔╝██║  ██║██║  ██║   ██║   ███████║██║  ██║██║     ██║         ╚██████╔╝███████║██║██║ ╚████║   ██║   
-	 ╚══╝╚══╝ ╚═╝  ╚═╝╚═╝  ╚═╝   ╚═╝   ╚══════╝╚═╝  ╚═╝╚═╝     ╚═╝          ╚═════╝ ╚══════╝╚═╝╚═╝  ╚═══╝   ╚═╝   
-                                                                                                              
-        WhatsApp OSINT - Phone Number Information & Breach Lookup
-` + Reset)
+	cfg := loadConfig(*modeFlag)
+	if *regionFlag == "" {
+		*regionFlag = cfg.DefaultRegion
+	}
+	printBanner()
+	printMode(cfg)
 
-	reader := bufio.NewReader(os.Stdin)
-	fmt.Print("Enter phone number (with country code): ")
-	number, _ := reader.ReadString('\n')
-	number = strings.TrimSpace(number)
-
+	number := strings.TrimSpace(*numberFlag)
 	if number == "" {
-		fmt.Println(Red + "Nomor tidak valid / You must enter a valid phone number." + Reset)
+		number = promptNumber()
+	}
+	if number == "" {
+		errf("Nomor tidak valid / You must enter a valid phone number.")
+		os.Exit(1)
+	}
+
+	report := map[string]interface{}{
+		"meta": map[string]interface{}{
+			"tool":           "WhatsApp-OSINT",
+			"version":        "2.1",
+			"mode":           string(cfg.Mode),
+			"generated_at":   time.Now().Format(time.RFC3339),
+			"input":          number,
+			"default_region": *regionFlag,
+		},
+	}
+
+	// --- 1) Offline global enrichment (selalu berhasil) ---
+	section("Phone Intelligence (Offline Global Metadata)")
+	enriched := enrichNumber(number, *regionFlag)
+	report["intelligence"] = enriched
+	printEnrichment(enriched)
+
+	e164 := number
+	if v, ok := enriched["e164"].(string); ok && v != "" {
+		e164 = v
+	}
+
+	client := newClient(cfg)
+
+	// --- 2) WhatsINFO via RapidAPI (mode RAPID) ---
+	if len(cfg.WhatsAppProviders) > 0 {
+		section("WhatsApp OSINT (RapidAPI)")
+		wa := queryProviders(client, cfg.WhatsAppProviders, number, e164,
+			"Tidak ada provider WhatsApp dikonfigurasi (set RAPIDAPI_KEY)")
+		report["whatsapp"] = wa
+		renderProviderResult(wa)
+	}
+
+	// --- 3) Validasi nomor & carrier (mode FREE) ---
+	section("Phone Validation & Carrier (Online)")
+	validSkip := "Tidak ada provider validasi dikonfigurasi (set VERIPHONE_API_KEY atau NUMVERIFY_API_KEY)"
+	if cfg.Mode == ModeRapid {
+		validSkip = "Mode RAPID aktif: validasi/carrier tidak disertakan (mode ini fokus WhatsApp OSINT)"
+	}
+	validation := queryProviders(client, cfg.ValidationProviders, number, e164, validSkip)
+	report["validation"] = validation
+	renderProviderResult(validation)
+
+	// --- 4) Breach / leak check (opsional / graceful) ---
+	section("Phone Breach / Leak Check")
+	breach := queryBreach(client, cfg, number, e164)
+	report["breach"] = breach
+	renderBreachResult(breach)
+
+	// --- 5) Simpan laporan ---
+	if err := saveJSONReport(cfg.OutputFile, report); err != nil {
+		errf("Gagal menulis " + cfg.OutputFile + ": " + err.Error())
+		os.Exit(1)
+	}
+	fmt.Println()
+	ok(fmt.Sprintf("Final report berhasil dibuat → %s", cfg.OutputFile))
+}
+
+/* ------------------------- helpers ------------------------- */
+
+// printMode menampilkan mode aktif dan catatan (bila ada).
+func printMode(cfg *Config) {
+	label := map[Mode]string{
+		ModeRapid: "RAPID API (whatsapp-osint.rapidapi.com)",
+		ModeFree:  "FREE TIER (Veriphone / Numverify / LeakCheck.io)",
+		ModeAuto:  "AUTO",
+	}
+	info(fmt.Sprintf("Mode: %s", label[cfg.Mode]))
+	for _, n := range cfg.Notes {
+		warn(n)
+	}
+}
+
+func promptNumber() string {
+	reader := bufio.NewReader(os.Stdin)
+	fmt.Print(Cyan + "Enter phone number (with country code): " + Reset)
+	line, _ := reader.ReadString('\n')
+	return strings.TrimSpace(line)
+}
+
+func printEnrichment(e map[string]interface{}) {
+	if v, ok := e["parse_error"]; ok {
+		errf("Nomor tidak bisa diparse: " + fmt.Sprintf("%v", v))
 		return
 	}
+	order := []string{
+		"country_flag", "country_name", "region_code", "country_code",
+		"number_type", "carrier", "location", "e164", "international",
+		"national", "rfc3966", "whatsapp_link",
+	}
+	for _, k := range order {
+		if v, ok := e[k]; ok {
+			fmt.Printf("%s    %-14s%s : %s%v%s\n", Cyan, k, Reset, Yellow, v, Reset)
+		}
+	}
+	if tz, ok := e["timezones"].([]string); ok && len(tz) > 0 {
+		fmt.Printf("%s    %-14s%s : %s%s%s\n", Cyan, "timezones", Reset, Yellow, strings.Join(tz, ", "), Reset)
+	}
+	if isValid, isBool := e["valid"].(bool); isBool {
+		if isValid {
+			ok("Nomor VALID menurut metadata global")
+		} else {
+			warn("Nomor TIDAK valid menurut metadata global (format/length)")
+		}
+	}
+}
 
-	report := make(map[string]interface{})
-	report["whatsapp"] = consultWhatsAppNumber(number)
-	report["leakcheck"] = consultLeakCheck(number)
+func renderProviderResult(res map[string]interface{}) {
+	status, _ := res["status"].(string)
+	switch status {
+	case "OK":
+		ok("Data diperoleh dari provider: " + fmt.Sprintf("%v", res["provider"]))
+		if summary, ok := res["summary"].(map[string]interface{}); ok {
+			printJSONColored(summary, 1)
+		}
+		if data, ok := res["data"].(map[string]interface{}); ok {
+			printJSONColored(data, 1)
+		}
+	case "SKIPPED":
+		warn(fmt.Sprintf("%v", res["reason"]))
+	case "UNAVAILABLE":
+		warn(fmt.Sprintf("%v", res["reason"]))
+		printAttempts(res["attempts"])
+	default:
+		info(prettyJSON(res))
+	}
+}
 
-	saveJSONReport(report)
+func renderBreachResult(res map[string]interface{}) {
+	status, _ := res["status"].(string)
+	if status == "SKIPPED" || status == "UNAVAILABLE" {
+		warn(fmt.Sprintf("%v", res["reason"]))
+		printAttempts(res["attempts"])
+		return
+	}
+	// Tampilkan tiap provider yang berhasil.
+	anyLeak := false
+	for name, raw := range res {
+		if name == "status" || name == "attempts" || name == "reason" {
+			continue
+		}
+		entry, isMap := raw.(map[string]interface{})
+		if !isMap {
+			continue
+		}
+		if leaked, _ := entry["leaked"].(bool); leaked {
+			anyLeak = true
+			errf(fmt.Sprintf("BOCOR ditemukan via %s (%v entri)", name, entry["count"]))
+			if b, ok := entry["breaches"].([]interface{}); ok && len(b) > 0 {
+				printJSONColored(b, 1)
+			}
+		} else {
+			ok(fmt.Sprintf("%s: tidak ditemukan pada kebocoran (relatif AMAN)", name))
+		}
+	}
+	if !anyLeak {
+		ok("Tidak ada indikasi kebocoran terdeteksi dari provider yang tersedia")
+	}
+}
 
-	fmt.Println(Green + "\n[✓] Final report.json berhasil dibuat\n" + Reset)
+func printAttempts(v interface{}) {
+	attempts, ok := v.([]interface{})
+	if !ok || len(attempts) == 0 {
+		return
+	}
+	subSection("Detail percobaan provider:")
+	printJSONColored(attempts, 1)
+}
+
+// saveJSONReport menulis laporan ke berkas secara aman (atomic-ish).
+func saveJSONReport(filename string, report map[string]interface{}) error {
+	file, err := json.MarshalIndent(report, "", "  ")
+	if err != nil {
+		return err
+	}
+	tmp := filename + ".tmp"
+	if err := os.WriteFile(tmp, file, 0644); err != nil {
+		return err
+	}
+	return os.Rename(tmp, filename)
 }
