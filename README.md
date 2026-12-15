@@ -12,6 +12,14 @@ rate-limited.
 
 ---
 
+## Tampilan
+
+![WhatsApp OSINT - contoh tampilan terminal](whatsapp-osint-new-version.png)
+
+Gambar: contoh keluaran WhatsApp-OSINT saat dijalankan di terminal.
+
+---
+
 ## Fitur Utama
 
 | Fitur | Keterangan | Butuh API? |
